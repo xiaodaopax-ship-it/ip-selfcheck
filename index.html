@@ -722,14 +722,16 @@ function brandView(rows){
   var box = document.getElementById("bview"), dh = document.getElementById("detailH");
   var show = rows.length && (state.brand || rows.length <= BV_MAX);
   dh.style.display = show ? "" : "none";
+  document.getElementById("heat").style.display = show ? "none" : "";   // the brand view has its own heatmap
   if(!show){
-    box.innerHTML = rows.length ? '<div class="bv-hint">选一个品牌（或把结果缩小到 '+BV_MAX+' 件以内），这里会先显示案件时间轴和“地区 × 结果”矩阵，再列出案件详情。</div>' : "";
+    box.innerHTML = rows.length ? '<div class="bv-hint">选一个品牌（或把结果缩小到 '+BV_MAX+' 件以内），这里会先显示案件时间轴、“地区 × 结果”矩阵和“涉案特征 × 结果”热力图，再列出案件详情。</div>' : "";
     return;
   }
   var asc = rows.slice().sort(function(a,b){ return a.date<b.date?-1:a.date>b.date?1:0; });
   var title = state.brand ? esc(state.brand) : "当前筛选结果";
   var head = '<div class="bv-head">'+(state.brand ? mono(state.brand) : "")+'<div><b>'+title+'</b><span>'+rows.length+' 件 · '+esc(asc[0].date.slice(0,4))+'–'+esc(asc[asc.length-1].date.slice(0,4))+'</span></div></div>';
-  var lastY = "", tl = asc.map(function(c){
+  var desc = asc.slice().reverse();   // newest first
+  var lastY = "", tl = desc.map(function(c){
     var y = c.date.slice(0,4), yr = y!==lastY ? '<div class="tl-y">'+y+'</div>' : '<div class="tl-y"></div>'; lastY = y;
     var who = state.brand ? 'v '+esc(c.counterparty) : esc(c.brand)+' v '+esc(c.counterparty);
     return '<div class="tl-r" data-goto="'+c.case_id+'">'+yr+'<div class="tl-d">'+esc(c.date.slice(5)||"")+'</div>' +
@@ -748,12 +750,29 @@ function brandView(rows){
       return n ? '<td><span class="mx" data-mj="'+j+'" data-mo="'+o+'" style="background:var(--'+o+'-bg);color:var(--'+o+')">'+n+'</span></td>' : '<td><span class="mx z">·</span></td>';
     }).join("")+'<td><b>'+r.length+'</b></td></tr>';
   }).join("");
-  box.innerHTML = head + '<div class="bv-grid"><div class="bv-card"><h4>案件时间轴 <small>按时间顺序，点一行跳到详情</small></h4><div class="tl">'+tl+'</div></div>' +
-    '<div class="bv-card"><h4>地区 × 结果 <small>点数字按该组合筛选</small></h4><table class="bv-mx">'+mh+mb+'</table></div></div>';
+  // feature x outcome heatmap for the same rows
+  var tags = Object.keys(L.tag).filter(function(g){ return rows.some(function(c){ return c.feature_tags.indexOf(g)>-1; }); })
+    .sort(function(a,b){ return rows.filter(function(c){return c.feature_tags.indexOf(b)>-1;}).length - rows.filter(function(c){return c.feature_tags.indexOf(a)>-1;}).length; });
+  var hmax = 1;
+  tags.forEach(function(g){ outs.forEach(function(o){ var n = rows.filter(function(c){ return c.feature_tags.indexOf(g)>-1 && c.outcome===o; }).length; if(n>hmax) hmax = n; }); });
+  var hh = '<tr><th>涉案特征</th>'+outs.map(function(o){ return '<th><span class="verdict '+o+'">'+L.outcome[o]+'</span></th>'; }).join("")+'<th>合计</th></tr>';
+  var hb = tags.map(function(g){
+    var r = rows.filter(function(c){ return c.feature_tags.indexOf(g)>-1; });
+    return '<tr><td class="lab">'+esc(L.tag[g])+'</td>'+outs.map(function(o){
+      var n = r.filter(function(c){ return c.outcome===o; }).length;
+      if(!n) return '<td><span class="mx z">·</span></td>';
+      var a = Math.round((0.15 + 0.7*(n/hmax))*100);
+      return '<td><span class="mx" data-ht="'+g+'" data-mo="'+o+'" style="background:color-mix(in srgb, var(--'+o+') '+a+'%, white);color:'+(a>55?'#fff':'var(--'+o+')')+'">'+n+'</span></td>';
+    }).join("")+'<td><b>'+r.length+'</b></td></tr>';
+  }).join("");
+  box.innerHTML = head + '<div class="bv-grid"><div class="bv-card"><h4>案件时间轴 <small>最新的在上面，点一行跳到详情</small></h4><div class="tl">'+tl+'</div></div>' +
+    '<div class="bv-card"><h4>地区 × 结果 <small>点数字按该组合筛选</small></h4><table class="bv-mx">'+mh+mb+'</table></div>' +
+    '<div class="bv-card"><h4>涉案特征 × 结果 <small>颜色越深案件越多，点数字按该组合筛选</small></h4><table class="bv-mx">'+hh+hb+'</table></div></div>';
 }
 document.addEventListener("click", function(e){
-  var t = e.target.closest ? e.target.closest("[data-goto],[data-mj]") : null;
+  var t = e.target.closest ? e.target.closest("[data-goto],[data-mj],[data-ht]") : null;
   if(!t) return;
+  if(t.hasAttribute("data-ht")){ state.tag = t.getAttribute("data-ht"); state.out = t.getAttribute("data-mo"); render(); return; }
   if(t.hasAttribute("data-mj")){ state.jur = t.getAttribute("data-mj"); state.out = t.getAttribute("data-mo"); render(); return; }
   var el = document.getElementById("c-"+t.getAttribute("data-goto")); if(!el) return;
   el.classList.add("open"); var b = el.querySelector("[data-toggle]"); if(b) b.textContent = "收起详情";
