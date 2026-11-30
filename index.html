@@ -229,6 +229,36 @@
   footer p{margin:5px 0} footer b{color:var(--ink2);font-weight:600}
 
 
+  /* ---------- brand view ---------- */
+  .bv-hint{font-size:12.5px;color:var(--muted);background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px}
+  .bv-head{display:flex;align-items:center;gap:12px;margin:4px 0 12px}
+  .bv-head b{display:block;font-size:17px;font-weight:600}
+  .bv-head span{font-size:12.5px;color:var(--muted)}
+  .bv-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-bottom:8px}
+  .bv-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .bv-card h4{margin:0 0 8px;font-size:13.5px;font-weight:600}
+  .bv-card h4 small{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+  .tl{position:relative}
+  .tl-r{display:grid;grid-template-columns:40px 34px 14px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 4px;border-radius:8px;cursor:pointer}
+  .tl-r:hover{background:var(--soft)}
+  .tl-y{font-size:12px;font-weight:600;color:var(--ink2);font-variant-numeric:tabular-nums}
+  .tl-d{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .tl-dot{width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 3px #fff,0 0 0 4px var(--line);justify-self:center}
+  .tl-n{min-width:0}
+  .tl-n b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl-n span{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bv-mx{width:100%;border-collapse:collapse;font-size:12.5px}
+  .bv-mx th,.bv-mx td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--line2)}
+  .bv-mx th{font-weight:500;white-space:nowrap}
+  .bv-mx td.lab,.bv-mx th:first-child{text-align:left;white-space:nowrap;color:var(--ink2)}
+  .bv-mx tr:last-child td{border-bottom:0}
+  .mx{display:inline-flex;min-width:24px;height:22px;border-radius:6px;align-items:center;justify-content:center;font-weight:600;cursor:pointer}
+  .mx.z{color:#cfcec8;cursor:default}
+  .detail-h{margin:18px 0 10px;font-size:15px;font-weight:600}
+  .case.flash{box-shadow:0 0 0 2px var(--accent) !important}
+  @media (max-width:1120px){ .bv-grid{grid-template-columns:minmax(0,1fr)} }
+  @media (max-width:820px){ .tl-r{grid-template-columns:36px 30px 12px minmax(0,1fr)} .tl-r .verdict{grid-column:4} }
+
   /* ---------- seller additions ---------- */
   .notice{position:sticky;top:0;z-index:15;margin:0 -44px;padding:8px 44px;background:#faf4ea;border-bottom:1px solid #efe3cc;font-size:12.5px;color:#6b5a36}
   .notice a{color:#6b5a36;text-decoration:underline;cursor:pointer}
@@ -350,6 +380,8 @@
         <div class="seg"><button id="expandAll">展开全部</button></div>
       </div>
       <div class="active" id="active"></div>
+      <div id="bview"></div>
+      <h3 class="detail-h" id="detailH">案件详情</h3>
       <div class="grid" id="list"></div>
     </section>
 
@@ -657,7 +689,7 @@ function card(c){
   var feats = c.feature_tags.slice(0,4).map(function(t){ return '<span class="pill feat">'+esc(L.tag[t])+'</span>'; }).join("");
   var extra = (c.amazon_relevance==="direct" ? '<span class="pill amz">电商平台相关</span>' : "") + (c.confidence==="low" ? '<span class="pill low">来源有限</span>' : "");
   var srcs = c.sources.map(function(s){ return '<li><a href="'+esc(s.url)+'" target="_blank" rel="noopener">'+esc(s.title)+'</a> <span class="note">'+esc(s.publisher||"")+'</span></li>'; }).join("");
-  return '<article class="case" style="--cc:var(--c-'+pc+')">' +
+  return '<article class="case" id="c-'+c.case_id+'" style="--cc:var(--c-'+pc+')">' +
     '<div class="top">'+mono(c.brand)+'<div class="who"><b>'+esc(c.brand)+'</b><small>v '+esc(c.counterparty)+'</small></div>' +
       '<span class="verdict '+c.outcome+'">'+L.outcome[c.outcome]+'</span></div>' +
     '<div class="pills"><span class="pill date">'+esc(c.date)+'</span><span class="pill">'+flag(c.jurisdiction)+esc(L.jur[c.jurisdiction])+'</span>' +
@@ -681,7 +713,53 @@ function list(){
           : function(a,b){ return a.date<b.date?1:a.date>b.date?-1:0; });
   document.getElementById("count").textContent = "显示 " + rows.length + " / " + CASES.length + " 件";
   document.getElementById("list").innerHTML = rows.length ? rows.map(card).join("") : '<div class="empty">没有符合条件的案件。试试减少筛选条件。</div>';
+  brandView(rows);
 }
+
+/* ---------- brand view: timeline + jurisdiction x outcome matrix (shown for one brand, or a small result set) ---------- */
+var BV_MAX = 25;
+function brandView(rows){
+  var box = document.getElementById("bview"), dh = document.getElementById("detailH");
+  var show = rows.length && (state.brand || rows.length <= BV_MAX);
+  dh.style.display = show ? "" : "none";
+  if(!show){
+    box.innerHTML = rows.length ? '<div class="bv-hint">选一个品牌（或把结果缩小到 '+BV_MAX+' 件以内），这里会先显示案件时间轴和“地区 × 结果”矩阵，再列出案件详情。</div>' : "";
+    return;
+  }
+  var asc = rows.slice().sort(function(a,b){ return a.date<b.date?-1:a.date>b.date?1:0; });
+  var title = state.brand ? esc(state.brand) : "当前筛选结果";
+  var head = '<div class="bv-head">'+(state.brand ? mono(state.brand) : "")+'<div><b>'+title+'</b><span>'+rows.length+' 件 · '+esc(asc[0].date.slice(0,4))+'–'+esc(asc[asc.length-1].date.slice(0,4))+'</span></div></div>';
+  var lastY = "", tl = asc.map(function(c){
+    var y = c.date.slice(0,4), yr = y!==lastY ? '<div class="tl-y">'+y+'</div>' : '<div class="tl-y"></div>'; lastY = y;
+    var who = state.brand ? 'v '+esc(c.counterparty) : esc(c.brand)+' v '+esc(c.counterparty);
+    return '<div class="tl-r" data-goto="'+c.case_id+'">'+yr+'<div class="tl-d">'+esc(c.date.slice(5)||"")+'</div>' +
+      '<div class="tl-dot" style="background:var(--'+c.outcome+')"></div>' +
+      '<div class="tl-n"><b>'+who+'</b><span>'+flag(c.jurisdiction)+esc(L.jur[c.jurisdiction])+' · '+esc(L.stage[c.stage])+' · '+esc(c.product_zh)+'</span></div>' +
+      '<span class="verdict '+c.outcome+'">'+L.outcome[c.outcome]+'</span></div>';
+  }).join("");
+  var jurs = uniq(asc.map(function(c){return c.jurisdiction;})).sort(function(a,b){
+    return rows.filter(function(c){return c.jurisdiction===b;}).length - rows.filter(function(c){return c.jurisdiction===a;}).length; });
+  var outs = OUT_ORDER.filter(function(o){ return rows.some(function(c){return c.outcome===o;}); });
+  var mh = '<tr><th>地区</th>'+outs.map(function(o){ return '<th><span class="verdict '+o+'">'+L.outcome[o]+'</span></th>'; }).join("")+'<th>合计</th></tr>';
+  var mb = jurs.map(function(j){
+    var r = rows.filter(function(c){return c.jurisdiction===j;});
+    return '<tr><td class="lab">'+flag(j)+esc(L.jur[j])+'</td>'+outs.map(function(o){
+      var n = r.filter(function(c){return c.outcome===o;}).length;
+      return n ? '<td><span class="mx" data-mj="'+j+'" data-mo="'+o+'" style="background:var(--'+o+'-bg);color:var(--'+o+')">'+n+'</span></td>' : '<td><span class="mx z">·</span></td>';
+    }).join("")+'<td><b>'+r.length+'</b></td></tr>';
+  }).join("");
+  box.innerHTML = head + '<div class="bv-grid"><div class="bv-card"><h4>案件时间轴 <small>按时间顺序，点一行跳到详情</small></h4><div class="tl">'+tl+'</div></div>' +
+    '<div class="bv-card"><h4>地区 × 结果 <small>点数字按该组合筛选</small></h4><table class="bv-mx">'+mh+mb+'</table></div></div>';
+}
+document.addEventListener("click", function(e){
+  var t = e.target.closest ? e.target.closest("[data-goto],[data-mj]") : null;
+  if(!t) return;
+  if(t.hasAttribute("data-mj")){ state.jur = t.getAttribute("data-mj"); state.out = t.getAttribute("data-mo"); render(); return; }
+  var el = document.getElementById("c-"+t.getAttribute("data-goto")); if(!el) return;
+  el.classList.add("open"); var b = el.querySelector("[data-toggle]"); if(b) b.textContent = "收起详情";
+  el.classList.add("flash"); setTimeout(function(){ el.classList.remove("flash"); }, 1600);
+  window.scrollTo({top: el.getBoundingClientRect().top + window.scrollY - 70, behavior: "smooth"});
+});
 
 function facts(){
   var colors = ["#3d7a68","#6f90b2","#c98d70","#a4809a","#c2a55e","#89a96e"];
